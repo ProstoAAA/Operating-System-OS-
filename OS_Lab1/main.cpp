@@ -1,4 +1,3 @@
-
 #include <iostream>
 #include <pthread.h>
 #include <string>
@@ -11,7 +10,7 @@ public:
 
     Event(int eventId)
         : id(eventId),
-          payload("Данные события №" + std::to_string(eventId)) {
+          payload("Event data #" + std::to_string(eventId)) {
     }
 };
 
@@ -40,7 +39,7 @@ public:
         pthread_mutex_destroy(&mutex);
     }
 
-    bool provide(Event* event) {
+    bool sendEvent(Event* event) {
         pthread_mutex_lock(&mutex);
 
         while (ready && !stopping) {
@@ -56,17 +55,16 @@ public:
         data = event;
         ready = true;
 
-        std::cout << "Поставщик отправил событие №"
+        std::cout << "[Producer] Sent event #" 
                   << event->id << std::endl;
 
         pthread_cond_signal(&condition);
-
         pthread_mutex_unlock(&mutex);
 
         return true;
     }
 
-    Event* consume() {
+    Event* receiveEvent() {
         pthread_mutex_lock(&mutex);
 
         while (!ready && !stopping) {
@@ -78,24 +76,22 @@ public:
             return nullptr;
         }
 
-        Event* event = data;
+        Event* receivedEvent = data;
         data = nullptr;
         ready = false;
 
         pthread_cond_signal(&condition);
-
         pthread_mutex_unlock(&mutex);
 
-        return event;
+        return receivedEvent;
     }
 
-    void stop() {
+    void close() {
         pthread_mutex_lock(&mutex);
 
         stopping = true;
 
         pthread_cond_broadcast(&condition);
-
         pthread_mutex_unlock(&mutex);
     }
 };
@@ -106,43 +102,42 @@ struct ThreadArgs {
 };
 
 void processEvent(const Event& event) {
-    std::cout << "Потребитель обработал событие №"
-              << event.id << " ("
-              << event.payload << ")"
-              << std::endl;
+    std::cout << "[Consumer] Processed event #"
+              << event.id << " | Payload: "
+              << event.payload << std::endl;
 }
 
-void* producer(void* arg) {
-    ThreadArgs* args = static_cast<ThreadArgs*>(arg);
+void* producerThread(void* arg) {
+    ThreadArgs* threadArgs = static_cast<ThreadArgs*>(arg);
 
-    for (int i = 1; i <= args->eventCount; ++i) {
+    for (int eventId = 1; eventId <= threadArgs->eventCount; ++eventId) {
         sleep(1);
 
-        Event* event = new Event(i);
+        Event* newEvent = new Event(eventId);
 
-        if (!args->monitor->provide(event)) {
+        if (!threadArgs->monitor->sendEvent(newEvent)) {
             break;
         }
     }
 
-    args->monitor->stop();
+    threadArgs->monitor->close();
 
     return nullptr;
 }
 
-void* consumer(void* arg) {
-    ThreadArgs* args = static_cast<ThreadArgs*>(arg);
+void* consumerThread(void* arg) {
+    ThreadArgs* threadArgs = static_cast<ThreadArgs*>(arg);
 
     while (true) {
-        Event* event = args->monitor->consume();
+        Event* receivedEvent = threadArgs->monitor->receiveEvent();
 
-        if (event == nullptr) {
+        if (receivedEvent == nullptr) {
             break;
         }
 
-        processEvent(*event);
+        processEvent(*receivedEvent);
 
-        delete event;
+        delete receivedEvent;
     }
 
     return nullptr;
@@ -152,44 +147,44 @@ int main() {
     const int EVENT_COUNT = 5;
 
     Monitor monitor;
-    ThreadArgs args{&monitor, EVENT_COUNT};
+    ThreadArgs threadArgs{&monitor, EVENT_COUNT};
 
-    pthread_t producerThread;
-    pthread_t consumerThread;
+    pthread_t producer;
+    pthread_t consumer;
 
     int result = pthread_create(
-        &consumerThread,
+        &consumer,
         nullptr,
-        consumer,
-        &args
+        consumerThread,
+        &threadArgs
     );
 
     if (result != 0) {
-        std::cerr << "Ошибка создания consumer: "
+        std::cerr << "[Error] Failed to create consumer thread: "
                   << result << std::endl;
         return 1;
     }
 
     result = pthread_create(
-        &producerThread,
+        &producer,
         nullptr,
-        producer,
-        &args
+        producerThread,
+        &threadArgs
     );
 
     if (result != 0) {
-        monitor.stop();
-        pthread_join(consumerThread, nullptr);
+        monitor.close();
+        pthread_join(consumer, nullptr);
 
-        std::cerr << "Ошибка создания producer: "
+        std::cerr << "[Error] Failed to create producer thread: "
                   << result << std::endl;
         return 1;
     }
 
-    pthread_join(producerThread, nullptr);
-    pthread_join(consumerThread, nullptr);
+    pthread_join(producer, nullptr);
+    pthread_join(consumer, nullptr);
 
-    std::cout << "Работа программы завершена." << std::endl;
+    std::cout << "[Main] Program finished successfully." << std::endl;
 
     return 0;
 }

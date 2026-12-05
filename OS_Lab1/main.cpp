@@ -1,16 +1,15 @@
+
 #include <iostream>
 #include <pthread.h>
 #include <string>
 #include <unistd.h>
 
-class Event {
-public:
-    int id;
-    std::string payload;
+struct Event {
+    int number;
+    std::string message;
 
-    Event(int eventId)
-        : id(eventId),
-          payload("Event data #" + std::to_string(eventId)) {
+    Event(int n)
+        : number(n), message("Information from event " + std::to_string(n)) {
     }
 };
 
@@ -20,7 +19,6 @@ private:
     pthread_cond_t condition;
 
     Event* data = nullptr;
-
     bool ready = false;
     bool stopping = false;
 
@@ -39,7 +37,7 @@ public:
         pthread_mutex_destroy(&mutex);
     }
 
-    bool sendEvent(Event* event) {
+    bool putEvent(Event* newEvent) {
         pthread_mutex_lock(&mutex);
 
         while (ready && !stopping) {
@@ -48,15 +46,15 @@ public:
 
         if (stopping) {
             pthread_mutex_unlock(&mutex);
-            delete event;
+            delete newEvent;
             return false;
         }
 
-        data = event;
+        data = newEvent;
         ready = true;
 
-        std::cout << "[Producer] Sent event #" 
-                  << event->id << std::endl;
+        std::cout << "[Producer] Event #" << newEvent->number
+                  << " placed in the monitor." << std::endl;
 
         pthread_cond_signal(&condition);
         pthread_mutex_unlock(&mutex);
@@ -64,7 +62,7 @@ public:
         return true;
     }
 
-    Event* receiveEvent() {
+    Event* getEvent() {
         pthread_mutex_lock(&mutex);
 
         while (!ready && !stopping) {
@@ -76,17 +74,18 @@ public:
             return nullptr;
         }
 
-        Event* receivedEvent = data;
+        Event* currentEvent = data;
+
         data = nullptr;
         ready = false;
 
         pthread_cond_signal(&condition);
         pthread_mutex_unlock(&mutex);
 
-        return receivedEvent;
+        return currentEvent;
     }
 
-    void close() {
+    void finish() {
         pthread_mutex_lock(&mutex);
 
         stopping = true;
@@ -96,95 +95,86 @@ public:
     }
 };
 
-struct ThreadArgs {
-    Monitor* monitor;
-    int eventCount;
+struct ThreadData {
+    Monitor* sharedMonitor;
+    int totalEvents;
 };
 
-void processEvent(const Event& event) {
-    std::cout << "[Consumer] Processed event #"
-              << event.id << " | Payload: "
-              << event.payload << std::endl;
+void handleEvent(const Event& currentEvent) {
+    std::cout << "[Consumer] Received event #" 
+              << currentEvent.number << std::endl;
+
+    std::cout << "[Consumer] Processing: "
+              << currentEvent.message << std::endl;
 }
 
-void* producerThread(void* arg) {
-    ThreadArgs* threadArgs = static_cast<ThreadArgs*>(arg);
+void* producerRoutine(void* argument) {
+    ThreadData* threadData = static_cast<ThreadData*>(argument);
 
-    for (int eventId = 1; eventId <= threadArgs->eventCount; ++eventId) {
+    for (int number = 1; number <= threadData->totalEvents; ++number) {
         sleep(1);
 
-        Event* newEvent = new Event(eventId);
+        Event* newEvent = new Event(number);
 
-        if (!threadArgs->monitor->sendEvent(newEvent)) {
+        if (!threadData->sharedMonitor->putEvent(newEvent)) {
             break;
         }
     }
 
-    threadArgs->monitor->close();
+    threadData->sharedMonitor->finish();
+
+    std::cout << "[Producer] Finished sending events." << std::endl;
 
     return nullptr;
 }
 
-void* consumerThread(void* arg) {
-    ThreadArgs* threadArgs = static_cast<ThreadArgs*>(arg);
+void* consumerRoutine(void* argument) {
+    ThreadData* threadData = static_cast<ThreadData*>(argument);
 
     while (true) {
-        Event* receivedEvent = threadArgs->monitor->receiveEvent();
+        Event* currentEvent = threadData->sharedMonitor->getEvent();
 
-        if (receivedEvent == nullptr) {
+        if (currentEvent == nullptr) {
             break;
         }
 
-        processEvent(*receivedEvent);
+        handleEvent(*currentEvent);
 
-        delete receivedEvent;
+        delete currentEvent;
     }
+
+    std::cout << "[Consumer] Finished processing events." << std::endl;
 
     return nullptr;
 }
 
 int main() {
-    const int EVENT_COUNT = 5;
+    const int TOTAL_EVENTS = 5;
 
-    Monitor monitor;
-    ThreadArgs threadArgs{&monitor, EVENT_COUNT};
+    Monitor sharedMonitor;
+    ThreadData threadData{&sharedMonitor, TOTAL_EVENTS};
 
     pthread_t producer;
     pthread_t consumer;
 
-    int result = pthread_create(
-        &consumer,
-        nullptr,
-        consumerThread,
-        &threadArgs
-    );
-
-    if (result != 0) {
-        std::cerr << "[Error] Failed to create consumer thread: "
-                  << result << std::endl;
+    if (pthread_create(&producer, nullptr, producerRoutine, &threadData) != 0) {
+        std::cerr << "[Error] Cannot create producer thread." << std::endl;
         return 1;
     }
 
-    result = pthread_create(
-        &producer,
-        nullptr,
-        producerThread,
-        &threadArgs
-    );
+    if (pthread_create(&consumer, nullptr, consumerRoutine, &threadData) != 0) {
+        sharedMonitor.finish();
+        pthread_join(producer, nullptr);
 
-    if (result != 0) {
-        monitor.close();
-        pthread_join(consumer, nullptr);
-
-        std::cerr << "[Error] Failed to create producer thread: "
-                  << result << std::endl;
+        std::cerr << "[Error] Cannot create consumer thread." << std::endl;
         return 1;
     }
 
     pthread_join(producer, nullptr);
     pthread_join(consumer, nullptr);
 
-    std::cout << "[Main] Program finished successfully." << std::endl;
+    std::cout << "[Main] All threads have been joined. Program completed."
+              << std::endl;
 
     return 0;
 }

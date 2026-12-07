@@ -132,7 +132,6 @@ int main(void)
     const struct timespec no_wait = { 0, 0 };
 
     for (;;) {
-        /* Забираем ожидающий SIGHUP, даже если сокеты постоянно готовы. */
         int pending_signal = sigtimedwait(&hup_set, NULL, &no_wait);
         if (pending_signal == SIGHUP) {
             puts("Received SIGHUP");

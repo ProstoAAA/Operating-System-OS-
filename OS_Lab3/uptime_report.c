@@ -34,4 +34,4 @@ module_init(uptime_report_init);
 module_exit(uptime_report_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Reports system uptime in /proc/tsulab");
+MODULE_DESCRIPTION("Linux uptime reporter");

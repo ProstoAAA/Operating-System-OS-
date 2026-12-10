@@ -14,7 +14,7 @@ static int show(struct seq_file *file, void *data)
 	return 0;
 }
 
-static int __init init(void)
+static int __init uptime_report_init(void)
 {
 	entry = proc_create_single("tsulab", 0444, NULL, show);
 	if (!entry)
@@ -24,14 +24,14 @@ static int __init init(void)
 	return 0;
 }
 
-static void __exit exit(void)
+static void __exit uptime_report_exit(void)
 {
 	proc_remove(entry);
 	pr_info("Tomsk State University forever!\n");
 }
 
-module_init(init);
-module_exit(exit);
+module_init(uptime_report_init);
+module_exit(uptime_report_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("TSU lab: system uptime in /proc/main");
+MODULE_DESCRIPTION("Reports system uptime in /proc/tsulab");

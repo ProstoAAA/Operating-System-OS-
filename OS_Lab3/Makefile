@@ -1,4 +1,4 @@
-obj-m := main.o
+obj-m := uptime_report.o
 KDIR ?= /lib/modules/$(shell uname -r)/build
 
 .PHONY: all clean

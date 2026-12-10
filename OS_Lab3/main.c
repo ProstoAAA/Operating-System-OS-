@@ -5,33 +5,33 @@
 #include <linux/seq_file.h>
 #include <linux/timekeeping.h>
 
-static struct proc_dir_entry *tsulab_entry;
+static struct proc_dir_entry *entry;
 
-static int tsulab_show(struct seq_file *file, void *data)
+static int show(struct seq_file *file, void *data)
 {
 	seq_printf(file, "uptime_seconds: %lld\n",
 		   (long long)ktime_get_boottime_seconds());
 	return 0;
 }
 
-static int __init tsulab_init(void)
+static int __init init(void)
 {
-	tsulab_entry = proc_create_single("tsulab", 0444, NULL, tsulab_show);
-	if (!tsulab_entry)
+	entry = proc_create_single("tsulab", 0444, NULL, show);
+	if (!entry)
 		return -ENOMEM;
 
 	pr_info("Welcome to the Tomsk State University\n");
 	return 0;
 }
 
-static void __exit tsulab_exit(void)
+static void __exit exit(void)
 {
-	proc_remove(tsulab_entry);
+	proc_remove(entry);
 	pr_info("Tomsk State University forever!\n");
 }
 
-module_init(tsulab_init);
-module_exit(tsulab_exit);
+module_init(init);
+module_exit(exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("TSU lab: system uptime in /proc/tsulab");
+MODULE_DESCRIPTION("TSU lab: system uptime in /proc/main");
